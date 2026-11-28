@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+
+echo 'Systemwerkzeuge für Haben prüfen'
+pakete=()
+if [[ ! -x /usr/lib/postgresql/19/bin/postgres ]]; then
+  . /etc/os-release
+  # Debian 12 und 13 liefern PostgreSQL 19 nicht selbst aus.
+  keyring=/usr/share/keyrings/haben-orb-pgdg.asc
+  curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee "$keyring" >/dev/null
+  printf 'deb [signed-by=%s] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$keyring" "$VERSION_CODENAME" |
+    sudo tee /etc/apt/sources.list.d/haben-orb-pgdg.list >/dev/null
+  pakete+=(postgresql-19)
+fi
+if ! command -v pdftotext >/dev/null; then pakete+=(poppler-utils); fi
+if ! command -v zip >/dev/null; then pakete+=(zip); fi
+if ! command -v unzip >/dev/null; then pakete+=(unzip); fi
+if ((${#pakete[@]})); then
+  time sudo apt-get update -qq
+  time sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pakete[@]}"
+fi
+
+bun_version=$(jq -er '.packageManager | capture("^bun@(?<version>.+)$").version' package.json)
+if [[ $(bun --version 2>/dev/null || true) != "$bun_version" ]]; then
+  echo "Bun $bun_version installieren"
+  time curl -fsSL https://bun.sh/install | BUN_INSTALL="$HOME/.local" bash -s -- "bun-v$bun_version"
+  ln -sfn bun "$HOME/.local/bin/bunx"
+  hash -r
+fi
+[[ $(bun --version) == "$bun_version" ]]
+
+echo 'Bun-Abhängigkeiten und Chromium für Playwright vorbereiten'
+time bun install --frozen-lockfile
+time bun --cwd apps/web --bun playwright install chromium
+
+echo 'Werkzeuge für die Dokumentation vorbereiten'
+doku="$HOME/.local/share/haben-orb/doku"
+if [[ ! -x "$doku/bin/python" ]]; then
+  uv venv --python /usr/bin/python3 "$doku"
+fi
+time uv pip install --python "$doku/bin/python" -r requirements-docs.txt
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$doku/bin/zensical" "$HOME/.local/bin/zensical"
+
+echo 'Lokale PostgreSQL-Datenbank vorbereiten'
+if [[ ! -f /etc/postgresql/19/habenorb/postgresql.conf ]]; then
+  time sudo pg_createcluster --port=55432 --start-conf=manual \
+    -o fsync=off -o synchronous_commit=off -o full_page_writes=off -o max_connections=400 \
+    19 habenorb -- --auth-local=trust --auth-host=scram-sha-256 --locale=C.UTF-8
+fi
+# Nur ein Unix-Socket: Amp kann lokale TCP-Ports weiterleiten, auch ohne Portal.
+if ! pg_conftool 19 habenorb show listen_addresses | grep -Fxq "listen_addresses = ''"; then
+  sudo pg_conftool 19 habenorb set listen_addresses ''
+fi

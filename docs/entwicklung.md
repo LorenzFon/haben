@@ -51,6 +51,20 @@ Den Einrichtungscode für das erste Konto schreibt der Server ins Terminal; mit 
 
 Belegdateien landen ohne weitere Angabe in `apps/web/data/belege` (`DOCUMENTS_DIR`, von Git ignoriert).
 
+### In Amp-Orbs
+
+Das Orb-Setup bereitet Bun, die Abhängigkeiten aus dem Lockfile, Chromium, PostgreSQL 19 und Zensical im
+Projektsnapshot vor. Beim Start des Orbs läuft PostgreSQL nur über einen Unix-Socket, ohne Netzwerkport. Sind die
+Migrationen eingespielt, ist `bun run dev` startklar; den Einrichtungscode schreibt der Server ins Log.
+
+Die Tests verwenden getrennte Datenbanken im Orb. Nach einem Branchwechsel mit neuen Migrationen kannst du
+die Entwicklungsdatenbank mit `bun run --cwd apps/web db:migrate` aktualisieren.
+
+```sh
+TEST_DATABASE_URL='postgres://postgres@localhost/haben_test?host=/var/run/postgresql&port=55432' bun run test
+E2E_DATABASE_URL='postgres://postgres@localhost/haben_e2e?host=/var/run/postgresql&port=55432' bun run e2e
+```
+
 ## Mit Docker Compose
 
 Ohne Bun und PostgreSQL auf dem eigenen Rechner startet `compose.yml` im Hauptordner die ganze Entwicklungsumgebung:

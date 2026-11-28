@@ -16,6 +16,9 @@ coverage/
 test-results/
 playwright-report/
 
+# Von Amp erzeugte Portallinks
+.amp/portals/
+
 # Dokumentation (zensical build); .cache/ hat zwar eine eigene .gitignore, Biome liest aber nur diese hier
 site/
 .cache/
