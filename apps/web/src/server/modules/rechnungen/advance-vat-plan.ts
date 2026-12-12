@@ -53,7 +53,7 @@ export async function paymentEvents(invoices: Invoice[], q: Db | Tx): Promise<Ad
     tax_shares: typeof schema.allocations.$inferSelect.taxShares;
     tax_shares_invoice_id: string | null;
     source: "payment" | "write_off" | "settlement";
-    kind: "skonto" | "forderungsausfall" | null;
+    kind: "skonto" | "forderungsausfall" | "kursdifferenz" | null;
   }>(sql`select a.invoice_id, coalesce(a.date, b.booking_date)::text as date, a.amount, a.tax_shares, a.tax_shares_invoice_id, 'payment' as source
     , null::text as kind
     from allocations a join bank_transactions b on b.id = a.transaction_id where a.invoice_id in ${ids}
@@ -206,6 +206,9 @@ export async function loadAdvanceVatPlan(reference: Pick<Invoice, "id">, q: Db |
         balance: performed,
       }
     : await performanceEvents(original, q, taxes);
+  // Eine Kursdifferenz (#516) gleicht den Euro-Betrag der Rechnung aus, ohne Entgelt oder Steuer zu mindern
+  // (exchangeDifferencePosting): Für die Anzahlung zählt sie wie ein Zufluss zum Kurs der Rechnung.
+  for (const [i, { kind, writtenOff, ...event }] of events.entries()) if (kind === "kursdifferenz") events[i] = { ...event, paid: writtenOff };
   events.push(...correctionEvents(original, corrections, totals));
   const [company] = await q
     .select({ kontenrahmen: schema.company.kontenrahmen, rechtsform: schema.company.rechtsform })

@@ -225,4 +225,44 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
       expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
     },
   );
+
+  // Kursdifferenz auf die bezahlte Anzahlung selbst (#516): 300 CHF zu 0,94 = 319,15 €, Eingang 315,00 € oder 320,00 €.
+  // Die Kursdifferenz ändert weder Entgelt noch Steuer (§ 16 Abs. 6 UStG, exchangeDifferencePosting): Die Anzahlung steht
+  // mit 319,15 € in den erhaltenen Anzahlungen, der Kurserfolg am Zahltag, und Kz 45 meldet im Leistungsmonat 1.041,37 €.
+  it.each([
+    { frame: "SKR03", versteuerung: "soll", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
+    { frame: "SKR04", versteuerung: "ist", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
+    { frame: "SKR04", versteuerung: "soll", eingang: 32_000, kurs: "kursErtrag", differenz: -85 },
+  ] as const)(
+    "GmbH, $frame, $versteuerung: Kursdifferenz auf die bezahlte Anzahlung, Eingang $eingang Cent",
+    async ({ frame, versteuerung, eingang, kurs, differenz }) => {
+      const auswertungen = await import("../auswertungen/index.ts");
+      await sql`update company set rechtsform = 'gmbh', kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
+      const accounts = ACCOUNTS[frame];
+      const entwurf = await invoices.createDraft(
+        actor,
+        drittland({ variant: "abschlag", advanceType: "anzahlung", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
+      );
+      const anzahlung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
+      expect(anzahlung).toMatchObject({ advanceAccounting: "deferred", gross: 31_915 });
+      const umsatz = await bankEingang("2026-10-16", eingang, `anzahlung-kurs-${frame}-${versteuerung}`);
+      await bank.allocateWithRest(actor, { transactionId: umsatz, target: { kind: "invoice", invoiceId: anzahlung.id }, rest: "kursdifferenz" });
+      expect(await saldo(accounts.erhalteneAnzahlungen)).toBe(-31_915);
+      expect(await saldo(accounts[kurs])).toBe(differenz);
+      expect(await saldo(accounts.forderungen)).toBe(0);
+
+      const schluss = await invoices.createDraft(
+        actor,
+        drittland({ variant: "schluss", issueDate: "2026-11-20", serviceFrom: "2026-11-20", serviceTo: null, exchangeRate: "0,90", deducts: [anzahlung.id] }),
+      );
+      expect(await invoices.finalizeInvoice(actor, schluss.id, kleinunternehmerStand)).toMatchObject({ advanceAccounting: "deferred", gross: 72_222 });
+      expect(await saldo(accounts.erhalteneAnzahlungen)).toBe(0);
+      expect(await saldo(accounts.erloeseSonder.drittland)).toBe(-104_137);
+      expect(await saldo(accounts[kurs])).toBe(differenz);
+      expect((await vat.computeVatFigures({ year: 2026, month: 10 })).kz45).toBe(0);
+      expect((await vat.computeVatFigures({ year: 2026, month: 11 })).kz45).toBe(104_137);
+      for (const month of [10, 11]) expect((await auswertungen.vatAbgleich({ year: 2026, month })).zeilen.filter((z) => z.journal !== z.quelle)).toEqual([]);
+      expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
+    },
+  );
 });

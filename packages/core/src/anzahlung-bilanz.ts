@@ -59,8 +59,11 @@ export function advancePaymentDateProblem(
 }
 
 export interface AdvanceBalanceEvent extends AdvanceVatEvent {
-  /** Bei writtenOff erforderlich: Das normale Ausbuchungskonto wird bis zur Leistung neutralisiert. */
-  kind?: "skonto" | "forderungsausfall";
+  /**
+   * Bei writtenOff erforderlich: Das normale Ausbuchungskonto wird bis zur Leistung neutralisiert. Eine Kursdifferenz
+   * rechnet der Anzahlungsplan vorher in einen Zufluss um (loadAdvanceVatPlan).
+   */
+  kind?: "skonto" | "forderungsausfall" | "kursdifferenz";
 }
 
 export interface AdvanceBalanceChange {
