@@ -265,4 +265,45 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
       expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
     },
   );
+
+  /** Ausfuhr in die Schweiz: bezahlte Anzahlung 300 CHF zu 0,94 = 319,15 €, Schluss 950 CHF zu 0,90 mit Rest 722,22 € */
+  async function ausfuhrMitAnzahlung(frame: "SKR03" | "SKR04", versteuerung: "soll" | "ist") {
+    await sql`update company set kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
+    const ausfuhr = (overrides = {}) =>
+      draft({ taxTreatment: "ausfuhr" as const, exemptionReason: "Ausfuhrlieferung nach § 4 Nr. 1 Buchst. a UStG", lines: [line(95_000, 0)], ...overrides });
+    const entwurf = await invoices.createDraft(
+      actor,
+      ausfuhr({ variant: "abschlag", advanceType: "anzahlung", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
+    );
+    const anzahlung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
+    const umsatz = await bankEingang("2026-10-16", 31_915, `ausfuhr-${frame}-${versteuerung}`);
+    await bank.allocate(actor, { kind: "invoice", transactionId: umsatz, invoiceId: anzahlung.id, amount: 31_915 });
+    const schluss = await invoices.createDraft(
+      actor,
+      ausfuhr({ variant: "schluss", issueDate: "2026-11-20", serviceFrom: "2026-11-20", serviceTo: null, exchangeRate: "0,90", deducts: [anzahlung.id] }),
+    );
+    return invoices.finalizeInvoice(actor, schluss.id, kleinunternehmerStand);
+  }
+
+  // Kz 43 meldet Anzahlung und Rest im Monat der Leistung mit ihrem Euro-Betrag: 319,15 € + 722,22 € = 1.041,37 €,
+  // wie die Erlöse im Journal, nicht 300,00 € für die Anzahlung in Belegwährung.
+  it.each([
+    ["SKR03", "soll"],
+    ["SKR04", "ist"],
+  ] as const)("%s, %s: Kz 43 meldet die Anzahlung einer Ausfuhr in Fremdwährung mit ihrem Euro-Betrag", async (frame, versteuerung) => {
+    expect(await ausfuhrMitAnzahlung(frame, versteuerung)).toMatchObject({ gross: 72_222 });
+    expect((await vat.computeVatFigures({ year: 2026, month: 10 })).kz43).toBe(0);
+    expect((await vat.computeVatFigures({ year: 2026, month: 11 })).kz43).toBe(104_137);
+  });
+
+  // Storno der Schlussrechnung im Dezember: Die bezahlte Anzahlung bleibt bis zur Rückzahlung gemeldet
+  // (UStAE 17.1 Abs. 2 Satz 3), es mindert nur der unbezahlte Rest von 722,22 €, wie bei denselben Beträgen in Euro.
+  it.each([
+    ["SKR03", "soll"],
+    ["SKR04", "ist"],
+  ] as const)("%s, %s: Storno einer Ausfuhr-Schlussrechnung in Fremdwährung mindert Kz 43 nur um den Rest", async (frame, versteuerung) => {
+    const schluss = await ausfuhrMitAnzahlung(frame, versteuerung);
+    await invoices.cancelInvoice(actor, schluss.id, "2026-12-03");
+    expect((await vat.computeVatFigures({ year: 2026, month: 12 })).kz43).toBe(-72_222);
+  });
 });
