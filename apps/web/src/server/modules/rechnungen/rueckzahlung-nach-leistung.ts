@@ -116,7 +116,11 @@ async function anzahlungenDerKette(original: Invoice, invoices: Invoice[], q: Db
       .limit(1);
     // Leistungstag wie in Kz 43 und 48 (leistungstag in invoice-tax.ts)
     const ende = neu ? (neu.serviceDate ?? neu.issueDate) : null;
-    const bezahlt = (await paymentEvents(await family(anzahlung.id, q), q)).flatMap((e) => (e.paid ? [{ date: e.date, paid: e.paid }] : []));
+    // Eine Kursdifferenz mindert das Entgelt nicht (#516, wie in loadAdvanceVatPlan): Sie zählt wie ein Zufluss
+    const bezahlt = (await paymentEvents(await family(anzahlung.id, q), q)).flatMap((e) => {
+      const paid = e.paid ?? (e.kind === "kursdifferenz" ? e.writtenOff : undefined);
+      return paid ? [{ date: e.date, paid }] : [];
+    });
     zahlungen.push(...bisZumEnde(bezahlt, ende));
   }
   return { abzuege, zahlungen };
