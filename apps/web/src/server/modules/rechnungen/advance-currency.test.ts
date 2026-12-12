@@ -306,4 +306,33 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
     await invoices.cancelInvoice(actor, schluss.id, "2026-12-03");
     expect((await vat.computeVatFigures({ year: 2026, month: 12 })).kz43).toBe(-72_222);
   });
+
+  // Kursdifferenz auf die Anzahlung einer Ausfuhr: Eingang 315,00 € statt 319,15 €. Die Kursdifferenz mindert das Entgelt
+  // nicht (§ 16 Abs. 6 UStG); der Storno der Schlussrechnung mindert Kz 43 deshalb wie bei voller Zahlung nur um 722,22 €.
+  it.each([
+    ["SKR03", "soll"],
+    ["SKR04", "ist"],
+  ] as const)(
+    "%s, %s: Storno einer Ausfuhr-Schlussrechnung mindert Kz 43 nur um den Rest, auch nach Kursdifferenz auf die Anzahlung",
+    async (frame, versteuerung) => {
+      await sql`update company set kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
+      const ausfuhr = (overrides = {}) =>
+        draft({ taxTreatment: "ausfuhr" as const, exemptionReason: "Ausfuhrlieferung nach § 4 Nr. 1 Buchst. a UStG", lines: [line(95_000, 0)], ...overrides });
+      const entwurf = await invoices.createDraft(
+        actor,
+        ausfuhr({ variant: "abschlag", advanceType: "anzahlung", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
+      );
+      const anzahlung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
+      const umsatz = await bankEingang("2026-10-16", 31_500, `ausfuhr-kurs-${frame}-${versteuerung}`);
+      await bank.allocateWithRest(actor, { transactionId: umsatz, target: { kind: "invoice", invoiceId: anzahlung.id }, rest: "kursdifferenz" });
+      const entwurfSchluss = await invoices.createDraft(
+        actor,
+        ausfuhr({ variant: "schluss", issueDate: "2026-11-20", serviceFrom: "2026-11-20", serviceTo: null, exchangeRate: "0,90", deducts: [anzahlung.id] }),
+      );
+      const schluss = await invoices.finalizeInvoice(actor, entwurfSchluss.id, kleinunternehmerStand);
+      expect((await vat.computeVatFigures({ year: 2026, month: 11 })).kz43).toBe(104_137);
+      await invoices.cancelInvoice(actor, schluss.id, "2026-12-03");
+      expect((await vat.computeVatFigures({ year: 2026, month: 12 })).kz43).toBe(-72_222);
+    },
+  );
 });
