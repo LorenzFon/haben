@@ -230,7 +230,7 @@ export const anzahlungZurLeistung = (abschlag: typeof schema.invoices) =>
  */
 export const abzugNettoInEuro = (abschlag: typeof schema.invoices) =>
   sql<number>`case when ${abschlag.currency} = 'EUR' then ${schema.invoiceLines.net}
-    else (select round(${schema.invoiceLines.net}::numeric * t.base / t.original_base) from invoice_taxes t
+    else (select round(${schema.invoiceLines.net}::numeric * t.base / nullif(t.original_base, 0)) from invoice_taxes t
       where t.invoice_id = ${abschlag.id} and t.rate = ${schema.invoiceLines.taxRate}) end`.mapWith(Number);
 
 /** Je Rechnung die Summe ihrer Abzugspositionen für Anzahlungen zur Leistung (negativ, anzahlungZurLeistung) */
