@@ -53,6 +53,33 @@ describe("Zahlungsdauer einer Rechnung", () => {
   it("Rückzahlungen und Nullbeträge zählen nicht als Zahlung", () => {
     expect(zahlungsdauerRechnung({ issueDate: "2026-03-01", dueDate: "2026-03-15", zahlungen: [{ datum: "2026-03-20", betrag: -500 }] })).toBeNull();
   });
+
+  it("eine Rücklastschrift entfernt den ersten Eingang; erst die erneute Zahlung zählt", () => {
+    expect(
+      zahlungsdauerRechnung({
+        issueDate: "2026-11-02",
+        dueDate: "2026-11-16",
+        zahlungen: [
+          { datum: "2026-11-30", betrag: 29_750 },
+          { datum: "2026-11-16", betrag: 29_750 },
+          { datum: "2026-11-20", betrag: -29_750 },
+        ],
+      }),
+    ).toEqual({ tageBisZahlung: 28, tageUeberFaelligkeit: 14, puenktlich: false, bezahltAm: "2026-11-30" });
+  });
+
+  it("eine Teilrückzahlung mindert die jüngsten Eingänge zuerst, auch über mehrere Eingänge hinweg", () => {
+    const basis = { issueDate: "2026-03-01", dueDate: "2026-03-15" };
+    const zahlungen = [
+      { datum: "2026-03-11", betrag: 300 },
+      { datum: "2026-03-21", betrag: 100 },
+      { datum: "2026-03-25", betrag: -200 },
+      { datum: "2026-03-31", betrag: 200 },
+    ];
+    // Verbleibend 200 nach zehn und 200 nach 30 Tagen: 20 Tage, sechs über Fälligkeit.
+    expect(zahlungsdauerRechnung({ ...basis, zahlungen })).toEqual({ tageBisZahlung: 20, tageUeberFaelligkeit: 6, puenktlich: false, bezahltAm: "2026-03-31" });
+    expect(zahlungsdauerRechnung({ ...basis, zahlungen: [zahlungen[0]!, { datum: "2026-03-25", betrag: -300 }] })).toBeNull();
+  });
 });
 
 describe("Zahlungsdauer eines Kunden", () => {
