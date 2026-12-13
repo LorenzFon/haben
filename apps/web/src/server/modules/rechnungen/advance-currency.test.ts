@@ -317,11 +317,14 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
   // Anzahlung und Rest stehen im Monat der Leistung mit ihrem Euro-Betrag in Kz 43 bzw. 48: 319,15 € + 722,22 € =
   // 1.041,37 €, wie die Erlöse im Journal, nicht 300,00 € für die Anzahlung in Belegwährung.
   it.each([
-    ["SKR03", "soll", "ausfuhr", "kz43", 31_915],
-    ["SKR04", "ist", "ausfuhr", "kz43", 31_915],
-    ["SKR03", "ist", "steuerfrei", "kz48", 31_915],
-    ["SKR04", "soll", "steuerfrei", "kz48", 31_500],
-  ] as const)("%s, %s, %s: %s entspricht den Euro-Erlösen im Journal", async (frame, versteuerung, art, kz, eingang) => {
+    ["SKR03", "soll", "ausfuhr", "kz43", 31_915, "einzelunternehmen"],
+    ["SKR04", "ist", "ausfuhr", "kz43", 31_915, "einzelunternehmen"],
+    ["SKR03", "ist", "steuerfrei", "kz48", 31_915, "einzelunternehmen"],
+    ["SKR04", "soll", "steuerfrei", "kz48", 31_500, "einzelunternehmen"],
+    ["SKR03", "soll", "ausfuhr", "kz43", 31_500, "ug"],
+    ["SKR04", "ist", "steuerfrei", "kz48", 31_500, "gmbh"],
+  ] as const)("%s, %s, %s: %s entspricht den Euro-Erlösen im Journal (%i Cent, %s)", async (frame, versteuerung, art, kz, eingang, rechtsform) => {
+    await sql`update company set rechtsform = ${rechtsform}`;
     expect(await steuerfreieKette(frame, versteuerung, art, eingang)).toMatchObject({ gross: 72_222 });
     expect(await saldo(ACCOUNTS[frame].erloeseSonder[art])).toBe(-104_137);
     expect((await vat.computeVatFigures({ year: 2026, month: 9 }))[kz]).toBe(0);
