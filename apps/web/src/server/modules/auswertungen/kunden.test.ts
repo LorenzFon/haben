@@ -163,6 +163,21 @@ describe.skipIf(!testDatabaseUrl)("Auswertungen › Kunden (Postgres)", () => {
     expect(zeile.ausgebucht).toEqual({ anzahl: 1, betrag: 238_00 });
   }, 120_000);
 
+  it("Forderungsausfall zählt nur den ausgebuchten Rest und Teilausbuchungen; Aufhebungen fallen wieder weg", async () => {
+    const rest = await rechnung(a, 100_00, "2026-05-01");
+    await zahle(rest.id, 100_00, "2026-05-08");
+    await bank.writeOff(actor, { kind: "forderungsausfall", invoiceId: rest.id, date: "2026-08-01" });
+    expect((await kunden.kundenBericht(jahr2026, heute)).zeilen[0]!.ausgebucht).toEqual({ anzahl: 1, betrag: 19_00 });
+
+    const teilweise = await rechnung(a, 200_00, "2026-05-02");
+    await bank.writeOff(actor, { kind: "forderungsausfall", invoiceId: teilweise.id, date: "2026-08-02", amount: 30_00 });
+    expect((await kunden.kundenBericht(jahr2026, heute)).zeilen[0]!.ausgebucht).toEqual({ anzahl: 2, betrag: 49_00 });
+
+    const [ausbuchung] = await sql`select id from write_offs where invoice_id = ${teilweise.id} and kind = 'forderungsausfall'`;
+    await bank.reverseWriteOff(actor, ausbuchung!.id, "2026-08-03");
+    expect((await kunden.kundenBericht(jahr2026, heute)).zeilen[0]!.ausgebucht).toEqual({ anzahl: 1, betrag: 19_00 });
+  }, 120_000);
+
   it("Rechnungen ohne Kontakt fehlen in der Rangliste und stehen als Summe darunter", async () => {
     await rechnung(a, 100_00, "2026-02-01");
     const ohne = await rechnung(b, 50_00, "2026-02-01");
