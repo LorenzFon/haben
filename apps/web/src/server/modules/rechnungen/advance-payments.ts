@@ -4,8 +4,9 @@ import type { Db, Tx } from "../../db/index.ts";
 import { invoiceTotalsById } from "./invoice-taxes.ts";
 
 /**
- * Zahlungsanteile für Anzahlungsplan, Rückgewähr und offene Posten. Eine Kursdifferenz gleicht die Forderung zum
- * Euro-Betrag der Abschlagsrechnung aus. Sie zählt hier wie bezahlt, der Kurserfolg bleibt am Zahltag (#3064).
+ * Zahlungsanteile für Anzahlungsplan, Rückgewähr und offene Posten. Kursänderungen zwischen Leistung und Zahlung
+ * ändern das Entgelt nicht (UStAE 16.4 Abs. 1 Satz 2). Für Anzahlungen vor Leistung gilt der Beschluss in #3064:
+ * Der Kursausgleich zählt hier wie bezahlt, der Kurserfolg bleibt am Zahltag.
  * https://github.com/Speicherstadt/haben/issues/3064#issuecomment-7676199851
  */
 export async function advancePayments(ids: string[], q: Db | Tx, mode: "plan" | { cutoff: string }) {

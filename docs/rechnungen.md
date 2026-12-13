@@ -265,8 +265,8 @@ Eine **Anzahlung vor Leistung mit deutscher Umsatzsteuer** gibt es in Fremdwähr
 
 - Abziehen lässt eine Schlussrechnung nur Abschlagsrechnungen **derselben Währung**.
 - Ohne deutsche Umsatzsteuer rechnet Haben die Anzahlung zum Kurs der Abschlagsrechnung um, auch wenn der Kunde erst im Folgemonat zahlt. Für den Rest gilt der Kurs der Schlussrechnung.
-- Bei GmbH und UG steht der Euro-Betrag der Abschlagsrechnung nach vollständigem Ausgleich unter [erhaltene Anzahlungen](buchhaltung.md#anzahlungen-vor-leistung). Die [Kursdifferenz](bank.md#kursdifferenz-bei-fremdwährung) zum Bankeingang ist am Zahlungstag Aufwand oder Ertrag. Liegt zwischen Zahlung und Leistung ein Jahreswechsel, stimme diesen Ansatz mit deiner Steuerberatung ab.
-- Für die [Kennzahlen 43, 45 und 48](umsatzsteuer.md#umsätze-ohne-steuer-kz-21-41-43-45-und-48) verwendet Haben die im Journal gebuchten Euro-Beträge von Anzahlung und Rest, auch wenn die Kurse voneinander abweichen.
+- Bei GmbH und UG bucht Haben die vollständig bezahlte Anzahlung bis zur Leistung mit dem Euro-Betrag der Abschlagsrechnung als [erhaltene Anzahlung](buchhaltung.md#anzahlungen-vor-leistung). Die [Kursdifferenz](bank.md#kursdifferenz-bei-fremdwährung) zum Bankeingang ist am Zahlungstag Aufwand oder Ertrag. Liegt zwischen Zahlung und Leistung ein Jahreswechsel, stimme diesen Ansatz mit deiner Steuerberatung ab.
+- Für die [Kennzahlen 43, 45 und 48](umsatzsteuer.md#umsätze-ohne-steuer-kz-21-41-43-45-und-48) verwendet Haben die Euro-Beträge aus dem Journal. In Kz 43 und 48 meldet es Anzahlung und Rest zusammen im Leistungsmonat.
 - Ein [Angebot in Fremdwährung](angebote.md#angebote-in-fremdwährung) bekommt seinen Zahlungsplan nur ohne deutsche Umsatzsteuer.
 
 ## Rechnungen auf Englisch
