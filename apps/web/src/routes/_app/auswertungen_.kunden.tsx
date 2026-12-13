@@ -5,6 +5,7 @@ import { ScrollTable } from "../../components/ScrollTable.tsx";
 import { ZEITRAEUME } from "../../components/Ledger.tsx";
 import { JahrAuswahl, ZeitraumAuswahl, Zeitraumwahl } from "../../components/Zeitraumwahl.tsx";
 import { artZuCode, codeZuArt, ERSTES_JAHR, LETZTES_JAHR, naheJahre, zeitraumSchritt } from "../../lib/jahre.ts";
+import { menueGruppe } from "../../lib/menue-gruppe.ts";
 import { siehtSeite } from "../../lib/rollen.ts";
 import { getKundenBericht } from "../../server/functions/reports.ts";
 import styles from "../../styles/auswertungen.css?url";
@@ -69,12 +70,7 @@ function KundenPage() {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">
-            <Link to="/auswertungen" search={{ jahr }}>
-              Auswertungen
-            </Link>{" "}
-            › Umsatz und Zahlungsdauer
-          </div>
+          <div className="eyebrow">{menueGruppe("/auswertungen", user.role === "inhaber")}</div>
           <h1>Kunden {zeitraumText}</h1>
         </div>
         <div className="actions">
