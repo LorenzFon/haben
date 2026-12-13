@@ -8,7 +8,7 @@ import { roundHalfAwayFromZero, type BasisPoints } from "./money.ts";
 export interface Zahlung {
   /** JJJJ-MM-TT */
   datum: string;
-  /** Eingang positiv */
+  /** Eingang positiv, Rückzahlung negativ; sie mindert die jüngsten vorherigen Eingänge zuerst */
   betrag: number;
 }
 
@@ -35,12 +35,27 @@ function tageZwischen(von: string, bis: string): number {
   return Math.round((Date.parse(`${bis}T00:00:00Z`) - Date.parse(`${von}T00:00:00Z`)) / 86_400_000);
 }
 
+function wirksameEingaenge(zahlungen: Zahlung[]): Zahlung[] {
+  const eingaenge: Zahlung[] = [];
+  for (const z of [...zahlungen].sort((a, b) => a.datum.localeCompare(b.datum))) {
+    if (z.betrag >= 0) eingaenge.push({ ...z });
+    else {
+      eingaenge.reduceRight((rest, eingang) => {
+        const abzug = Math.min(eingang.betrag, rest);
+        eingang.betrag -= abzug;
+        return rest - abzug;
+      }, -z.betrag);
+    }
+  }
+  return eingaenge.filter((z) => z.betrag > 0);
+}
+
 /**
  * Dauer einer bezahlten Rechnung. Skonto ist keine Zahlung: der abgezogene Betrag fehlt in `zahlungen`, die Zahlung selbst
  * kommt in der Frist und zählt als pünktlich. Ohne Eingang (nur Ausbuchung, nur Rückzahlung) gibt es keine Dauer.
  */
 export function zahlungsdauerRechnung(rechnung: { issueDate: string; dueDate: string; zahlungen: Zahlung[] }): RechnungsDauer | null {
-  const eingaenge = rechnung.zahlungen.filter((z) => z.betrag > 0);
+  const eingaenge = wirksameEingaenge(rechnung.zahlungen);
   const summe = eingaenge.reduce((s, z) => s + z.betrag, 0);
   if (summe === 0) return null;
   const gewichtet = (von: string) => eingaenge.reduce((s, z) => s + tageZwischen(von, z.datum) * z.betrag, 0) / summe;
