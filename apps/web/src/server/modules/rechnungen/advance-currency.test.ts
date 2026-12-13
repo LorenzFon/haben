@@ -352,4 +352,18 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
       await pruefeAbgleich({ year: 2026, month: 10 }, { year: 2026, month: 11 }, { year: 2026, month: 12 });
     },
   );
+
+  // Auch das bis zur Rückzahlung gehaltene Entgelt ist in Euro begrenzt. Von 1.041,37 € sind mit der
+  // Anzahlung (319,15 €) und der Teilzahlung (720,00 €) noch 2,22 € offen (UStAE 17.1 Abs. 2 Satz 3).
+  it.each([
+    ["SKR03", "soll"],
+    ["SKR04", "ist"],
+  ] as const)("%s, %s: Storno nach Teilzahlung auf den Schlussrest mindert Kz 43 nur um 2,22 €", async (frame, versteuerung) => {
+    const schluss = await steuerfreieKette(frame, versteuerung, "ausfuhr", 31_500);
+    const umsatz = await bankEingang("2026-11-25", 72_000, "teilzahlung-schluss");
+    await bank.allocate(actor, { kind: "invoice", transactionId: umsatz, invoiceId: schluss.id, amount: 72_000 });
+    await invoices.cancelInvoice(actor, schluss.id, "2026-12-03");
+    expect((await vat.computeVatFigures({ year: 2026, month: 12 })).kz43).toBe(-222);
+    await pruefeAbgleich({ year: 2026, month: 11 }, { year: 2026, month: 12 });
+  });
 });
