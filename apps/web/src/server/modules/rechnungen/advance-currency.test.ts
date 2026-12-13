@@ -63,9 +63,18 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
     return tx!.id;
   }
 
-  async function saldo(account: string): Promise<number> {
-    const [row] = await sql<{ amount: number }[]>`select coalesce(sum(debit - credit), 0)::int as amount from journal_lines where account = ${account}`;
+  async function saldo(account: string, am?: string): Promise<number> {
+    const [row] = await sql<{ amount: number }[]>`
+      select coalesce(sum(l.debit - l.credit), 0)::bigint as amount
+      from journal_lines l join journal_entries e on e.id = l.entry_id
+      where l.account = ${account} ${am ? sql`and e.date = ${am}` : sql``}`;
     return row!.amount;
+  }
+
+  async function pruefeAbgleich(...zeitraeume: { year: number; month: number }[]) {
+    const { abweichungen, vatAbgleich } = await import("../auswertungen/index.ts");
+    for (const zeitraum of zeitraeume) expect(abweichungen((await vatAbgleich(zeitraum)).zeilen)).toEqual([]);
+    expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
   }
 
   beforeAll(async () => {
@@ -226,43 +235,50 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
     },
   );
 
-  // Kursdifferenz auf die bezahlte Anzahlung selbst (#516): 300 CHF zu 0,94 = 319,15 €, Eingang 315,00 € oder 320,00 €.
-  // Die Kursdifferenz ändert weder Entgelt noch Steuer (§ 16 Abs. 6 UStG, exchangeDifferencePosting): Die Anzahlung steht
-  // mit 319,15 € in den erhaltenen Anzahlungen, der Kurserfolg am Zahltag, und Kz 45 meldet im Leistungsmonat 1.041,37 €.
+  // Entscheidung in #3064: Die Anzahlung bleibt bei 300 CHF / 0,94 = 319,15 € aus dem November.
+  // Die Kursdifferenz entsteht am Zahltag im Dezember, der Erlös erst mit der Leistung im Folgejahr.
   it.each([
-    { frame: "SKR03", versteuerung: "soll", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
-    { frame: "SKR04", versteuerung: "ist", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
-    { frame: "SKR04", versteuerung: "soll", eingang: 32_000, kurs: "kursErtrag", differenz: -85 },
+    { rechtsform: "gmbh", frame: "SKR03", versteuerung: "soll", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
+    { rechtsform: "gmbh", frame: "SKR04", versteuerung: "ist", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
+    { rechtsform: "gmbh", frame: "SKR04", versteuerung: "soll", eingang: 32_000, kurs: "kursErtrag", differenz: -85 },
+    { rechtsform: "ug", frame: "SKR04", versteuerung: "soll", eingang: 31_500, kurs: "kursAufwand", differenz: 415 },
+    { rechtsform: "ug", frame: "SKR03", versteuerung: "ist", eingang: 32_000, kurs: "kursErtrag", differenz: -85 },
   ] as const)(
-    "GmbH, $frame, $versteuerung: Kursdifferenz auf die bezahlte Anzahlung, Eingang $eingang Cent",
-    async ({ frame, versteuerung, eingang, kurs, differenz }) => {
-      const auswertungen = await import("../auswertungen/index.ts");
-      await sql`update company set rechtsform = 'gmbh', kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
+    "$rechtsform, $frame, $versteuerung: $kurs am Zahltag der Anzahlung, Kz 45 erst im Folgejahr",
+    async ({ rechtsform, frame, versteuerung, eingang, kurs, differenz }) => {
+      await sql`update company set rechtsform = ${rechtsform}, kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
       const accounts = ACCOUNTS[frame];
       const entwurf = await invoices.createDraft(
         actor,
-        drittland({ variant: "abschlag", advanceType: "anzahlung", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
+        drittland({ variant: "abschlag", advanceType: "anzahlung", issueDate: "2025-11-25", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
       );
       const anzahlung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
       expect(anzahlung).toMatchObject({ advanceAccounting: "deferred", gross: 31_915 });
-      const umsatz = await bankEingang("2026-10-16", eingang, `anzahlung-kurs-${frame}-${versteuerung}`);
+      const umsatz = await bankEingang("2025-12-16", eingang, `anzahlung-kurs-${frame}-${versteuerung}`);
       await bank.allocateWithRest(actor, { transactionId: umsatz, target: { kind: "invoice", invoiceId: anzahlung.id }, rest: "kursdifferenz" });
+      expect(await saldo(accounts.bank)).toBe(eingang);
       expect(await saldo(accounts.erhalteneAnzahlungen)).toBe(-31_915);
-      expect(await saldo(accounts[kurs])).toBe(differenz);
+      expect(await saldo(accounts[kurs], "2025-12-16")).toBe(differenz);
+      expect(await saldo(accounts.erloeseSonder.drittland)).toBe(0);
       expect(await saldo(accounts.forderungen)).toBe(0);
 
       const schluss = await invoices.createDraft(
         actor,
-        drittland({ variant: "schluss", issueDate: "2026-11-20", serviceFrom: "2026-11-20", serviceTo: null, exchangeRate: "0,90", deducts: [anzahlung.id] }),
+        drittland({ variant: "schluss", issueDate: "2026-01-20", serviceFrom: "2026-01-20", serviceTo: null, exchangeRate: "0,90", deducts: [anzahlung.id] }),
       );
       expect(await invoices.finalizeInvoice(actor, schluss.id, kleinunternehmerStand)).toMatchObject({ advanceAccounting: "deferred", gross: 72_222 });
       expect(await saldo(accounts.erhalteneAnzahlungen)).toBe(0);
       expect(await saldo(accounts.erloeseSonder.drittland)).toBe(-104_137);
       expect(await saldo(accounts[kurs])).toBe(differenz);
-      expect((await vat.computeVatFigures({ year: 2026, month: 10 })).kz45).toBe(0);
-      expect((await vat.computeVatFigures({ year: 2026, month: 11 })).kz45).toBe(104_137);
-      for (const month of [10, 11]) expect((await auswertungen.vatAbgleich({ year: 2026, month })).zeilen.filter((z) => z.journal !== z.quelle)).toEqual([]);
-      expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
+      expect((await vat.computeVatFigures({ year: 2025, month: 11 })).kz45).toBe(0);
+      expect((await vat.computeVatFigures({ year: 2025, month: 12 })).kz45).toBe(0);
+      expect((await vat.computeVatFigures({ year: 2026, month: 1 })).kz45).toBe(104_137);
+      await pruefeAbgleich({ year: 2025, month: 11 }, { year: 2025, month: 12 }, { year: 2026, month: 1 });
+      // Auch nach der Schlussrechnung muss der Stichtagsabgleich die im Dezember bilanzierte Anzahlung ausweisen.
+      const { abgleichJahr, abweichungen } = await import("../auswertungen/index.ts");
+      expect(abweichungen((await abgleichJahr(2025, "2026-01-31")).zeilen)).toEqual([]);
+      expect(await invoices.advanceReceivablesAt("2025-12-31")).toMatchObject({ requests: 0, netAdvances: 31_915 });
+      expect(await invoices.advanceReceivablesAt("2026-01-31")).toMatchObject({ receivables: 72_222, netAdvances: 0 });
     },
   );
 
@@ -280,12 +296,12 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
    * Anzahlung 300 CHF zu 0,94 = 319,15 €, im Oktober bezahlt (weicht der Eingang ab, mit Kursdifferenz), dann
    * Schlussrechnung 950 CHF zu 0,90 mit Rest 722,22 € im November
    */
-  async function steuerfreieKette(frame: "SKR03" | "SKR04", versteuerung: "soll" | "ist", art: keyof typeof befreiung = "ausfuhr", eingang = 31_915) {
+  async function steuerfreieKette(frame: "SKR03" | "SKR04", versteuerung: "soll" | "ist", art: keyof typeof befreiung, eingang: number) {
     await sql`update company set kontenrahmen = ${frame}, versteuerung = ${versteuerung}`;
     const beleg = (overrides = {}) => draft({ ...befreiung[art], lines: [line(95_000, 0)], ...overrides });
     const entwurf = await invoices.createDraft(
       actor,
-      beleg({ variant: "abschlag", advanceType: "anzahlung", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
+      beleg({ variant: "abschlag", advanceType: "anzahlung", issueDate: "2026-09-25", serviceFrom: null, serviceTo: null, lines: [line(30_000, 0)] }),
     );
     const anzahlung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
     const umsatz = await bankEingang("2026-10-16", eingang, `${art}-${frame}-${versteuerung}-${eingang}`);
@@ -301,13 +317,17 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
   // Anzahlung und Rest stehen im Monat der Leistung mit ihrem Euro-Betrag in Kz 43 bzw. 48: 319,15 € + 722,22 € =
   // 1.041,37 €, wie die Erlöse im Journal, nicht 300,00 € für die Anzahlung in Belegwährung.
   it.each([
-    ["SKR03", "soll", "ausfuhr", "kz43"],
-    ["SKR04", "ist", "ausfuhr", "kz43"],
-    ["SKR03", "ist", "steuerfrei", "kz48"],
-  ] as const)("%s, %s, %s: %s meldet die Anzahlung in Fremdwährung mit ihrem Euro-Betrag", async (frame, versteuerung, art, kz) => {
-    expect(await steuerfreieKette(frame, versteuerung, art)).toMatchObject({ gross: 72_222 });
+    ["SKR03", "soll", "ausfuhr", "kz43", 31_915],
+    ["SKR04", "ist", "ausfuhr", "kz43", 31_915],
+    ["SKR03", "ist", "steuerfrei", "kz48", 31_915],
+    ["SKR04", "soll", "steuerfrei", "kz48", 31_500],
+  ] as const)("%s, %s, %s: %s entspricht den Euro-Erlösen im Journal", async (frame, versteuerung, art, kz, eingang) => {
+    expect(await steuerfreieKette(frame, versteuerung, art, eingang)).toMatchObject({ gross: 72_222 });
+    expect(await saldo(ACCOUNTS[frame].erloeseSonder[art])).toBe(-104_137);
+    expect((await vat.computeVatFigures({ year: 2026, month: 9 }))[kz]).toBe(0);
     expect((await vat.computeVatFigures({ year: 2026, month: 10 }))[kz]).toBe(0);
     expect((await vat.computeVatFigures({ year: 2026, month: 11 }))[kz]).toBe(104_137);
+    await pruefeAbgleich({ year: 2026, month: 9 }, { year: 2026, month: 10 }, { year: 2026, month: 11 });
   });
 
   // Storno der Schlussrechnung im Dezember: Die bezahlte Anzahlung bleibt bis zur Rückzahlung gemeldet
@@ -318,17 +338,15 @@ describe.skipIf(!testDatabaseUrl)("Abschlagsrechnungen in Fremdwährung (Postgre
     ["SKR04", "ist", 31_915],
     ["SKR03", "soll", 31_500],
     ["SKR04", "ist", 31_500],
+    ["SKR04", "soll", 32_000],
   ] as const)(
     "%s, %s, Eingang %i: Storno einer Ausfuhr-Schlussrechnung in Fremdwährung mindert Kz 43 nur um den Rest",
     async (frame, versteuerung, eingang) => {
-      const auswertungen = await import("../auswertungen/index.ts");
       const schluss = await steuerfreieKette(frame, versteuerung, "ausfuhr", eingang);
       expect((await vat.computeVatFigures({ year: 2026, month: 11 })).kz43).toBe(104_137);
       await invoices.cancelInvoice(actor, schluss.id, "2026-12-03");
       expect((await vat.computeVatFigures({ year: 2026, month: 12 })).kz43).toBe(-72_222);
-      for (const month of [10, 11, 12])
-        expect((await auswertungen.vatAbgleich({ year: 2026, month })).zeilen.filter((z) => z.journal !== z.quelle)).toEqual([]);
-      expect(await sql`select * from haben_integrity_problems(100)`).toEqual([]);
+      await pruefeAbgleich({ year: 2026, month: 10 }, { year: 2026, month: 11 }, { year: 2026, month: 12 });
     },
   );
 });
