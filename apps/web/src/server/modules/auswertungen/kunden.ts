@@ -10,7 +10,7 @@ import {
 } from "@haben/core";
 import { inArray } from "drizzle-orm";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
-import { invoicePaymentDates, listInvoices } from "../rechnungen/index.ts";
+import { invoiceLosses, invoicePaymentDates, listInvoices } from "../rechnungen/index.ts";
 
 /*
  * Auswertungen › Kunden (#1384): Rangliste nach Umsatz, Abhängigkeit von den größten Kunden und Zahlungsdauer je Kunde.
@@ -68,6 +68,7 @@ export async function kundenBericht(zeitraum: Zeitraum, heute: string, q: Db | T
   }
 
   const rechnungsIds = aktuell.filter((i) => i.kind === "rechnung").map((i) => i.id);
+  const verluste = await invoiceLosses(rechnungsIds, q);
   const mahnungen = new Map<string, number>();
   if (rechnungsIds.length > 0) {
     const mahnzeilen = await q.select({ invoiceId: schema.dunnings.invoiceId }).from(schema.dunnings).where(inArray(schema.dunnings.invoiceId, rechnungsIds));
@@ -85,7 +86,7 @@ export async function kundenBericht(zeitraum: Zeitraum, heute: string, q: Db | T
   const zeilen = kontakte
     .map((contactId): KundenZeile => {
       const eigene = aktuell.filter((i) => i.contactId === contactId);
-      const ausgebucht = eigene.filter((i) => i.kind === "rechnung" && i.listStatus === "ausgebucht");
+      const ausgebucht = eigene.filter((i) => i.kind === "rechnung" && (verluste.get(i.id) ?? 0) > 0);
       const netto = summe(eigene);
       return {
         contactId,
@@ -96,7 +97,7 @@ export async function kundenBericht(zeitraum: Zeitraum, heute: string, q: Db | T
         anzahlRechnungen: eigene.filter((i) => i.kind === "rechnung").length,
         dauer: zahlungsdauerKunde(dauern.get(contactId) ?? []),
         mahnungen: mahnungen.get(contactId) ?? 0,
-        ausgebucht: { anzahl: ausgebucht.length, betrag: ausgebucht.reduce((s, i) => s + i.gross, 0) },
+        ausgebucht: { anzahl: ausgebucht.length, betrag: ausgebucht.reduce((s, i) => s + verluste.get(i.id)!, 0) },
       };
     })
     .sort((a, b) => b.netto - a.netto || a.name.localeCompare(b.name, "de"));
