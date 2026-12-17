@@ -245,7 +245,37 @@ describe.skipIf(!testDatabaseUrl)("Liquiditätsvorschau: Konten und offene Poste
       const wenigNeu = await rechnung(wenig, 100_000, "2026-02-13");
       const alle = await offene.offenePostenPosten(await kontext.ladeKontext("2026-02-16", "13w"), { ueberfaellige: true });
       expect(alle.find((p) => p.quelle.id === wenigNeu.id)).toMatchObject({ datum: "2026-02-27" });
+
+      // Eine Erstattung nach dem Storno einer bezahlten Rechnung bleibt bei der Fälligkeit, auch wenn der Kunde
+      // inzwischen drei bezahlte Rechnungen hat.
+      const storniert = await rechnung(contactId, 100_000, "2026-02-13");
+      await bank.createCashInvoiceEntry(ACTOR, { invoiceId: storniert.id, date: "2026-02-14", amount: 119_000 }, "2026-02-14");
+      const storno = await invoices.cancelInvoice(ACTOR, storniert.id, "2026-02-15");
+      const mitErstattung = await offene.offenePostenPosten(k, { ueberfaellige: true });
+      const erstattung = mitErstattung.find((p) => p.quelle.id === storno.id)!;
+      // Der Storno ist am 15.02. fällig; überfällig steht er am nächsten Werktag, nicht am Median 12 Tage später.
+      expect(erstattung).toMatchObject({ datum: "2026-02-17", richtung: "aus" });
+      expect(erstattung).not.toHaveProperty("zahlungsverhalten");
     },
     60_000,
   );
+
+  it("Zahlungsverhalten: länger als 12 Monate zurückliegende Zahlungen zählen nicht für den Median (#2759)", async () => {
+    await firma(sql, { kontenrahmen: "SKR03", versteuerung: "ist" });
+    const contactId = await kunde(contacts);
+    // Bezahlt nach 5, 12 und 20 Tagen, aber alle drei Zahlungen liegen vor dem 16.02.2025, also älter als 12 Monate
+    for (const [datum, zahltag] of [
+      ["2024-01-02", "2024-01-21"],
+      ["2025-01-05", "2025-01-31"],
+      ["2023-01-09", "2023-02-12"],
+    ] as const) {
+      const r = await rechnung(contactId, 100_000, datum);
+      await bank.createCashInvoiceEntry(ACTOR, { invoiceId: r.id, date: zahltag, amount: 119_000 }, zahltag);
+    }
+    const neu = await rechnung(contactId, 100_000, "2026-02-13");
+    const posten = await offene.offenePostenPosten(await kontext.ladeKontext("2026-02-16", "13w"), { ueberfaellige: true });
+    const offen = posten.find((p) => p.quelle.id === neu.id)!;
+    expect(offen).toMatchObject({ datum: "2026-02-27" });
+    expect(offen).not.toHaveProperty("zahlungsverhalten");
+  }, 60_000);
 });
