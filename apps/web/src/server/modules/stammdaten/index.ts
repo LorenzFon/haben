@@ -58,6 +58,9 @@ export {
   setSphaeren,
   setTageskurs,
   versteuerungForYear,
+  jahrDesTages,
+  wirtschaftsjahrDerFirma,
+  wirtschaftsjahrEinstellung,
   type Company,
   type CompanyInput,
 } from "./company.ts";

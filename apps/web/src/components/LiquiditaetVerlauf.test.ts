@@ -2,15 +2,11 @@ import { liquiditaetsVorschau } from "@haben/core";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { LiquiditaetVerlauf } from "./LiquiditaetVerlauf.tsx";
+import { LiquiditaetVerlauf, zahlungsverhaltenText } from "./LiquiditaetVerlauf.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => createElement("a", { href: to }, children),
-  useRouter: () => ({ invalidate: vi.fn() }),
 }));
-vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock("../server/functions/liquiditaet.ts", () => ({ saveLiquiditaetZahlungsverhalten: vi.fn() }));
-import { zahlungsverhaltenText } from "./ZahlungsverhaltenKarte.tsx";
 
 // Eine Darlehensrate (#1381) im aufgeklappten Zeitraum: Der Inhaber springt zu den Darlehen, die Steuerberatung sieht den Text
 const vorschau = liquiditaetsVorschau({

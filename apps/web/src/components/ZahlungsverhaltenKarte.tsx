@@ -6,12 +6,6 @@ import { useAction } from "../lib/use-action.ts";
 import { saveLiquiditaetZahlungsverhalten } from "../server/functions/liquiditaet.ts";
 import { NoticeBanner } from "./NoticeBanner.tsx";
 
-/** „12 Tage später“, „3 Tage früher“ */
-export function zahlungsverhaltenText(tage: number): string {
-  const n = Math.abs(tage);
-  return `${n} ${n === 1 ? "Tag" : "Tage"} ${tage > 0 ? "später" : "früher"}`;
-}
-
 /**
  * Schalter „Zahlungsverhalten einrechnen“ (#2759): Forderungen stehen an dem Tag, an dem der Kunde erfahrungsgemäß zahlt.
  * Der Inhaber ändert ihn, die Steuerberatung sieht die Wahl.
@@ -42,7 +36,7 @@ export function ZahlungsverhaltenKarte({ aktiv, aendern }: { aktiv: boolean; aen
       </p>
       {aendern ? (
         <form noValidate className="stack" style={{ gap: 12 }} onSubmit={nachPruefung((e) => void onSubmit(e))}>
-          <label>
+          <label className="checkbox">
             <input type="checkbox" checked={wahl} onChange={(e) => setWahl(e.target.checked)} /> Zahlungsverhalten einrechnen
           </label>
           <div className="actions">

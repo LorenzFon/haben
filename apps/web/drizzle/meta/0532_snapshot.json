@@ -1,5 +1,5 @@
 {
-  "id": "c5bb73c5-4374-416c-8c3b-91cc2c5b0a2a",
+  "id": "506f8775-3939-42dd-972d-8947f05c2b16",
   "prevId": "abbdc9a6-f473-4913-b0c5-6b55493d7fa3",
   "version": "7",
   "dialect": "postgresql",
@@ -5544,13 +5544,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "liquiditaet_zahlungsverhalten": {
-          "name": "liquiditaet_zahlungsverhalten",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
         "extraction_paused": {
           "name": "extraction_paused",
           "type": "boolean",
@@ -8787,6 +8780,51 @@
           "columns": [
             {
               "expression": "haben_unaccent(\"filename\") gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "documents_supplier_name_suchform_trgm_idx": {
+          "name": "documents_supplier_name_suchform_trgm_idx",
+          "columns": [
+            {
+              "expression": "haben_unaccent(regexp_replace(\"supplier_name\", '[^[:alnum:]]+', '', 'g')) gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "documents_invoice_number_suchform_trgm_idx": {
+          "name": "documents_invoice_number_suchform_trgm_idx",
+          "columns": [
+            {
+              "expression": "haben_unaccent(regexp_replace(\"invoice_number\", '[^[:alnum:]]+', '', 'g')) gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "documents_filename_suchform_trgm_idx": {
+          "name": "documents_filename_suchform_trgm_idx",
+          "columns": [
+            {
+              "expression": "haben_unaccent(regexp_replace(\"filename\", '[^[:alnum:]]+', '', 'g')) gin_trgm_ops",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
